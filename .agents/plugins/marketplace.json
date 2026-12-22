@@ -1,0 +1,10 @@
+{
+  "name": "finframe-studio",
+  "interface": {"displayName": "FinFrame Studio"},
+  "plugins": [{
+    "name": "finframe",
+    "source": {"source": "local", "path": "./plugins/finframe"},
+    "policy": {"installation": "AVAILABLE", "authentication": "ON_INSTALL"},
+    "category": "Design"
+  }]
+}

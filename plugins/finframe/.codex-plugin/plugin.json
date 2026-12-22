@@ -1,0 +1,11 @@
+{
+  "name": "finframe",
+  "version": "0.3.0",
+  "description": "观赏鱼商品主图助手，先识图、提问与确认，再按原型制作五张主图。",
+  "skills": "./skills/",
+  "interface": {
+    "displayName": "FinFrame Studio",
+    "shortDescription": "根据原型照片和风格参考制作观赏鱼主图",
+    "defaultPrompt": ["使用 FinFrame 制作观赏鱼商品主图"]
+  }
+}
