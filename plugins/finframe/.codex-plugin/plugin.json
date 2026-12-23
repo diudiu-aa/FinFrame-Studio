@@ -1,6 +1,6 @@
 {
   "name": "finframe",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "观赏鱼商品主图助手，先识图、提问与确认，再按原型制作五张主图。",
   "skills": "./skills/",
   "interface": {

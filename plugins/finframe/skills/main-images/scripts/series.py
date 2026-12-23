@@ -1,6 +1,8 @@
 """Stable full-set presets; layout uses a uniform scale for each photo."""
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, quoteattr
 from base64 import b64encode
+from pathlib import Path
+from random import Random
 
 NAMES = {"S01":"墨黑朱书", "S02":"青缸鎏金", "S03":"橘色跳岛", "S04":"青柠印刷室", "S05":"胶片拼贴"}
 ROLES = ["商品封面", "五格相册", "品种介绍", "店铺服务", "白底单鱼"]
@@ -9,7 +11,7 @@ VISUALS = {
             "满版水草缸，主鱼靠右，其他鱼远近错落，顶部胶片齿孔，底部18%黑色撕纸留白",
             "湖蓝网点与白水花，白边双鱼左上右下相向，右上及左下各留空四成宽",
             "左侧60%竖排黑胶片，两个镜头分别为完整侧身和自然近景，右侧40%暖白纸完全留空"],
-    "S04": ["青柠绿纸面、深紫网点水波，暖白剪纸边单鱼居中，上下分别留空26%和18%",
+    "S04": ["青柠绿纸面、深紫网点水波，暖白剪纸边单鱼居中，顶部左侧留空31%、右侧留空20%，底部留空18%",
             "暖白撕纸拼贴，左侧近景、右上侧身、右下环境，青柠胶带与紫色网点，顶部留空20%",
             "深紫纸面青柠半调涟漪，白边双鱼左上右下相向，右上及左下留空",
             "青柠绿丝印网点与暖白撕纸，单鱼完整置于画面高度19%至64%，上下留空"],
@@ -17,7 +19,7 @@ VISUALS = {
             "橙色斜线分隔三景，左下近景，右上侧身，右下环境，左上六成宽三成高奶白留空",
             "橙底奶白曲线，三鱼大小朝向错落，顶端三成及左下两成留空",
             "中央横幅单鱼水景，鱼完整位于画面高度17%至57%，顶部和底部留空"],
-    "S01": ["黑底五鱼略错落，朱红书法标题，米金绿双色底条", "黑底金线五格相册，顶部留白",
+    "S01": ["黑底五鱼略错落，顶部27%为无字黑底，底部米金绿双色底条留白", "黑底金线五格相册，顶部留白",
             "金色标题，深绿缸景上图下表", "米白红字服务卡，横幅缸景"],
     "S02": ["单鱼向右，深青水草背景，左侧留竖排金字区", "深青底五格相册，米金细线",
             "横幅双鱼缸景，下方米白品种卡", "深青与米白双栏服务卡，单鱼横幅"]
@@ -26,6 +28,48 @@ VISUALS = {
 
 def canonical(style):
     return next((k for k,v in NAMES.items() if v == style), style)
+
+
+def cover_title(style, title, color):
+    """Use measured lettering for the approved name, preserving live SVG text."""
+    if not title:
+        return ""
+    parts = [f'<g id="cover-title" lang="zh-CN" fill={quoteattr(color)}>']
+    if style == "S02":
+        gap = min(25, 110 // len(title))
+        n = min(154, max(1, (750 + gap) // len(title) - gap))
+        for j, ch in enumerate(title):
+            y = 70 + n + j * (n + gap)
+            parts.append(f'<text x="{155-n/2:g}" y="{y}" font-family="Noto Serif CJK SC,Songti SC,serif" font-size="{n}" font-weight="700">{escape(ch)}</text>')
+    elif title == "迷你鹦鹉":
+        # x, baseline and em in the 1254px reference coordinate system.
+        face, lines = {
+            "S01": ("Brush", [(177, 234, 250, title)]),
+            "S03": ("Orange", [(25, 269, 250, title[:2]), (25, 514, 250, title[2:])]),
+            "S04": ("Lime", [(9, 343, 1000/3, title)]),
+        }[style]
+        font = b64encode(Path(__file__).with_name(face.lower()+".woff").read_bytes()).decode()
+        scale = (1024 if style == "S01" else 1200) / 1254
+        parts.append(f'<style>@font-face{{font-family:FF{face};src:url(data:font/woff;base64,{font}) format("woff")}}</style>')
+        for x, y, size, value in lines:
+            parts.append(f'<text transform="scale({scale})" x="{x}" y="{y}" font-family="FF{face},sans-serif" font-weight="400" font-size="{size}">{value}</text>')
+    else:
+        family = "Noto Sans CJK SC,Microsoft YaHei,sans-serif"
+        if style == "S01":
+            size = min(174, 916/len(title))
+            parts.append(f'<text x="512" y="{100+.38*size}" text-anchor="middle" font-family="KaiTi,STKaiti,Noto Serif CJK SC,serif" font-size="{size}" font-weight="900" transform="rotate(-2 512 100)">{escape(title)}</text>')
+        else:
+            split = (len(title)+1)//2
+            rows = [title[:split],title[split:]] if style == "S03" and len(title)>2 else [title]
+            for j, value in enumerate(rows):
+                if style == "S03":
+                    size = min(245, (493 if j else 540)/len(value))
+                    transform = f"translate(25 {136+j*236+.38*size})"
+                else:
+                    size = min(292, 1140/len(value))
+                    transform = f"translate(30 {206+.38*size}) skewY(-5)"
+                parts.append(f'<text transform="{transform}" font-family="{family}" font-size="{size}" font-weight="900" stroke={quoteattr(color)} stroke-width="{size*.023}" stroke-linejoin="round">{escape(value)}</text>')
+    return "\n".join(parts + ["</g>"])
 
 
 def poster(index, src, label):
@@ -56,9 +100,7 @@ def poster(index, src, label):
     rect(0,0,1200,1200,dark)
     if index == 1:
         rect(48,56,4,787,gold)
-        for j,ch in enumerate(title):
-            n = min(154, 780//len(title))
-            text(78,70+n+j*(n+25),ch,n,gold,True)
+        out.append(cover_title("S02", title, gold))
         text(306,145,sub,53,cream)
         rect(302,194,848,2,gold)
         photo(278,230,890,600)
@@ -90,6 +132,63 @@ def poster(index, src, label):
     return '\n'.join(out+['</svg>'])
 
 
+def film_cover(title, subtitle):
+    """Keep lettering editable and embed the approved display glyphs offline."""
+    family = "Noto Sans CJK SC, Source Han Sans SC, Microsoft YaHei, PingFang SC, sans-serif"
+    parts = [f'<g id="film-cover" lang="zh-CN" font-family="{family}" font-weight="900">']
+    display = title and set(title) <= set("迷你鹦鹉")
+    caption = subtitle and set(subtitle) <= set("蓝底黑纹 ·互动性强")
+    if display or caption:
+        font = b64encode(Path(__file__).with_name("film.woff").read_bytes()).decode()
+        parts.append(f'<style>@font-face{{font-family:FilmDisplay;src:url(data:font/woff;base64,{font}) format("woff");font-weight:900}}</style>')
+    if title:
+        size = min(226, 890 / len(title))
+        width = min(865, size * len(title))
+        tilt = " ".join(str((-3, 2, -1, 1)[i % 4]) for i in range(len(title)))
+        transform = "translate(22 233) rotate(-1.7) skewX(-12)"
+        attrs = f'rotate="{tilt}"'
+        if display:
+            size = min(239, 956 / len(title))
+            width = min(896, 224 * len(title))
+            attrs = f'font-family="FilmDisplay,{family}"'
+            transform = "translate(15 245)"
+        parts.append(f'''<defs>
+<linearGradient id="lemon" x2="0" y2="1">
+<stop stop-color="#fff486"/><stop offset=".46" stop-color="#ffe868"/><stop offset="1" stop-color="#ffdf36"/>
+</linearGradient>
+<text id="headline" font-size="{size:.2f}" textLength="{width:.2f}" lengthAdjust="spacingAndGlyphs" {attrs}>{escape(title)}</text>
+</defs>
+<g transform="{transform}" stroke-linejoin="round">
+<use href="#headline" x="9" y="11" stroke="#060505" stroke-width="{size*.064:.2f}"/>
+<use href="#headline" stroke="#090909" stroke-width="{size*.045:.2f}"/>
+<use href="#headline" fill="url(#lemon)" stroke="url(#lemon)" stroke-width="{0 if display else size*.028:.2f}"/>
+</g>''')
+    if subtitle:
+        # Measured torn edge, in the original 1254-square artwork coordinates.
+        edge = [(5,1190),(38,1145),(55,1142),(340,1106),(381,1108),(578,1078),
+                (717,1070),(730,1078),(705,1175),(682,1183),(428,1216),(376,1215),
+                (287,1230),(258,1226),(66,1254),(15,1254),(19,1202)]
+        rng = Random(5)
+        points = []
+        for (x,y),(u,v) in zip(edge,edge[1:]+edge[:1]):
+            count = max(1, max(abs(u-x),abs(v-y))//3)
+            for j in range(count):
+                a = round(x+(u-x)*j/count) + rng.randint(-2,2)
+                b = round(y+(v-y)*j/count) + rng.randint(-2,2)
+                points.append(f"{a},{min(1254,b)}")
+        size = min(87, 686 / max(1,len(subtitle.replace(" ", ""))))
+        attrs = f'stroke="#060606" stroke-width="{size*.035:.2f}" transform="translate(374 1154) skewX(-9) translate(-374 -1154)"'
+        if caption:
+            size = min(83.33, 750 / max(1,len(subtitle.replace(" ", ""))))
+            attrs = f'font-family="FilmDisplay,{family}"'
+        parts.append(f'''<g transform="scale({1200/1254})">
+<polygon fill="#ffe720" points="{' '.join(points)}"/>
+<g transform="skewY(-5.994)">
+<text x="373.5" y="{1194+size*.49:.2f}" text-anchor="middle" fill="#060606" font-size="{size:.2f}" textLength="641" lengthAdjust="spacingAndGlyphs" {attrs}>{escape(subtitle)}</text>
+</g></g>''')
+    return '\n'.join(parts + ['</g>'])
+
+
 def print_poster(index, src, label, style):
     orange, cream, ink = "#ff5b00", "#fff8ea", "#090909"
     image = b64encode(src.read_bytes()).decode()
@@ -112,10 +211,7 @@ def print_poster(index, src, label, style):
         yellow, cyan = "#ffe83c", "#20eaf3"
         split = (len(title)+1)//2
         if index == 1:
-            line(32, 211, title, 868, 200, yellow)
-            if sub:
-                block(22, 1030, 690, 137, yellow)
-                line(44, 1132, sub, 646, 83)
+            parts.append(film_cover(title, sub))
         elif index == 2:
             line(33, 1152, title, 727, 164, yellow)
             if sub:
@@ -144,7 +240,7 @@ def print_poster(index, src, label, style):
     if lime:
         orange, cream, ink = "#ceff00", "#fff9ef", "#47006e"
         if index == 1:
-            line(26, 249, title, 1140, 245, ink)
+            parts.append(cover_title(style, title, ink))
             for j, item in enumerate(sub.split("\n", 1)):
                 x = 35 + 600*j
                 if j:
@@ -163,9 +259,7 @@ def print_poster(index, src, label, style):
                 block(32, 935, 603, 222, cream)
                 line(53, 1098, sub, 561, 135, ink)
     if not lime and index == 1:
-        split = (len(title)+1)//2 if len(title)>2 else len(title)
-        line(25, 218, title[:split], 493, 225)
-        line(25, 440, title[split:], 445, 210)
+        parts.append(cover_title(style, title, ink))
         for j, item in enumerate(sub.split("\n", 1)):
             line(28, 1080+j*88, item, 490, 75)
     elif not lime and index == 2:

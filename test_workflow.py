@@ -26,6 +26,26 @@ class Tests(unittest.TestCase):
         self.data = dict(source=self.lock, name="测试鱼", fish=[dict(features="银身", sex="公鱼"),
                          dict(features="短尾", sex="母鱼")], display="自动", copy="A&B")
 
+    def test_custom_lettering(self):
+        from PIL import ImageDraw
+        for style in ("S01", "S02", "S03", "S04", "S05"):
+            plan = w.build(dict(self.data, style=style, title="红眼女王清道夫"))
+            label = plan["pages"][0]["label"]
+            job = w.title_job(style, label)
+            self.assertIn(label["title"], job["prompt"])
+            Image.new("RGB", (25, 25)).save(self.root/"1.png")
+            asset = Image.new("RGBA", (25, 25))
+            ImageDraw.Draw(asset).rectangle((2, 2, 20, 20), fill="yellow")
+            asset.save(self.root/job["file"])
+            compose(self.root, plan)
+            svg = ElementTree.parse(self.root/"1.svg")
+            self.assertEqual(svg.find(".//*[@id='custom-title']/{*}title").text, label["title"])
+            label["title"] = "另一个鱼名"
+            compose(self.root, plan)
+            updated = ElementTree.parse(self.root/"1.svg")
+            self.assertIsNone(updated.find(".//*[@id='custom-title']"))
+            self.assertEqual(svg.find("{*}image").get("href"), updated.find("{*}image").get("href"))
+
     def test_missing(self):
         del self.data["fish"][1]["sex"]
         self.data["style"] = "B1"
@@ -193,3 +213,48 @@ class Tests(unittest.TestCase):
                     expected.append(normalize(path))
                     self.assertIn("版式样图", call.args[1])
                 self.assertEqual(call.args[0], expected)
+
+    def test_cover_titles(self):
+        from series import cover_title
+        for i in range(1, 6):
+            Image.new("RGB", (20, 20)).save(self.root / f"{i}.png")
+        for code in ("S01", "S02", "S03", "S04"):
+            plan = w.build(dict(self.data, style=code, title="迷你鹦鹉"))
+            compose(self.root, plan)
+            before = ElementTree.parse(self.root / "1.svg")
+            layer = before.find(".//*[@id='cover-title']")
+            self.assertEqual("".join(t.text for t in layer.findall("{*}text")), "迷你鹦鹉")
+            if code != "S02":
+                self.assertIn("data:font/woff;base64,", layer.find("{*}style").text)
+            plan["pages"][0]["label"]["title"] = "红眼&女王清道夫"
+            compose(self.root, plan, self.root / code)
+            after = ElementTree.parse(self.root / code / "1.svg")
+            self.assertEqual(before.find("{*}image").get("href"), after.find("{*}image").get("href"))
+            texts = after.find(".//*[@id='cover-title']").findall("{*}text")
+            self.assertEqual("".join(t.text for t in texts), "红眼&女王清道夫")
+            if code == "S02":
+                self.assertLess(int(texts[-1].get("y")), 843)
+            self.assertEqual(cover_title(code, "", "#fff"), "")
+
+    def test_film_cover_type(self):
+        from series import film_cover
+        for name in ("迷你鹦鹉", "红眼女王清道夫", "A&B"):
+            layer = film_cover(name, "蓝底黑纹 · 互动性强")
+            self.assertEqual(layer, film_cover(name, "蓝底黑纹 · 互动性强"))
+            root = ElementTree.fromstring(layer)
+            self.assertEqual(root.find(".//text").text, name)
+            self.assertEqual(len(root.findall(".//use")), 3)
+            self.assertIsNotNone(root.find(".//polygon"))
+        self.assertNotIn("polygon", film_cover("迷你鹦鹉", ""))
+        self.assertNotIn("headline", film_cover("", ""))
+
+    def test_film_font_and_banner(self):
+        from series import film_cover
+        layer = film_cover("迷你鹦鹉", "蓝底黑纹 · 互动性强")
+        root = ElementTree.fromstring(layer)
+        self.assertIn("data:font/woff;base64,", root.find("style").text)
+        self.assertEqual(root.find(".//text").get("textLength"), "896.00")
+        caption = root.findall(".//text")[-1]
+        self.assertEqual(caption.text, "蓝底黑纹 · 互动性强")
+        self.assertEqual(caption.get("textLength"), "641")
+        self.assertNotIn("FilmDisplay", film_cover("红眼女王清道夫", "可改文案"))

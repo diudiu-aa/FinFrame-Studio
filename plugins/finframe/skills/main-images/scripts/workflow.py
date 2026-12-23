@@ -141,6 +141,27 @@ def preset_reference(style, index):
     return None
 
 
+def title_job(style, label):
+    """Request lettering separately so a rename never needs another fish image."""
+    title = label["title"]
+    if not title or title == "迷你鹦鹉" or style not in VISUALS:
+        return None
+    if style == "S01" and (label["position"] != "top" or {"font", "x", "y"} & label.keys()):
+        return None
+    box, design = {
+        "S01": ([68, 7, 888, 185], "朱红飞白毛笔书法，笔锋凌厉，横排"),
+        "S02": ([72, 70, 170, 770], "米金色粗宋体，单列从上向下竖排"),
+        "S03": ([24, 18, 535, 472], "纯黑厚重几何切角字，紧凑两行，上宽下窄"),
+        "S04": ([10, 5, 1178, 350], "深紫超粗丝印字，单行向右上扬，左高右低逐字收小"),
+        "S05": ([14, 8, 906, 250], "漫画切角超粗字，奶黄到柠黄渐变，黑描边和右下厚黑立体阴影，单行右倾，左大右小，字脚错落"),
+    }[style]
+    key = hashlib.sha256(title.encode()).hexdigest()[:16]
+    return dict(file=f"title-{style}-{key}.png", box=box, transparent_background=True,
+                prompt=f"仅借鉴参考图鱼名的笔画、字重、字距、轮廓、透视和占比。单独制作艺术字「{title}」，"
+                       f"{design}。字组宽高比约{box[2]}:{box[3]}，按字数重新设计笔画。"
+                       "透明背景，保留完整笔锋和阴影，无鱼、底板、装饰或其他文字。")
+
+
 def prompts(plan):
     for i, page in enumerate(plan["pages"]):
         profiles = []
@@ -188,6 +209,9 @@ if __name__ == "__main__":
                    "preset_reference": preset_reference(obj["style"], index),
                    "style_reference": page["reference"], "prompt": prompt}
                   for index, (page, prompt) in enumerate(zip(obj["pages"], instructions), 1)]
+        job = title_job(obj["style"], obj["pages"][0]["label"])
+        if job:
+            result[0]["title_job"] = job
     else:
         result = build(obj)
         if "pages" in result:

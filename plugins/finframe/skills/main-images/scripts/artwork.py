@@ -5,10 +5,29 @@ import json
 from pathlib import Path
 from xml.sax.saxutils import escape, quoteattr
 
-from workflow import confirm, preset_reference
-from series import poster, print_poster
+from workflow import confirm, preset_reference, title_job
+from series import cover_title, poster, print_poster
 from originals import verify
 import io
+
+
+def title_layer(folder, job, title):
+    from PIL import Image
+    path = folder / job["file"]
+    with Image.open(path) as im:
+        if im.format != "PNG" or "A" not in im.getbands():
+            raise ValueError("艺术字需要透明 PNG")
+        alpha = im.getchannel("A")
+        bounds = alpha.getbbox()
+        if not bounds or alpha.getextrema()[0] != 0:
+            raise ValueError("艺术字图层为空或缺少透明区域")
+        left, top, right, bottom = bounds
+        x, y, width, height = job["box"]
+        data = base64.b64encode(path.read_bytes()).decode()
+        return (f'<svg id="custom-title" x="{x}" y="{y}" width="{width}" height="{height}" '
+                f'viewBox="{left} {top} {right-left} {bottom-top}" preserveAspectRatio="xMidYMid meet">'
+                f'<title>{escape(title)}</title><image width="{im.width}" height="{im.height}" '
+                f'href="data:image/png;base64,{data}"/></svg>')
 
 
 def compose(folder, plan, destination=None):
@@ -23,9 +42,14 @@ def compose(folder, plan, destination=None):
         if not src.exists():
             continue
         label = page["label"]
+        layer = ""
+        job = title_job(plan["style"], label) if i == 1 else None
+        if job and (folder / job["file"]).is_file():
+            layer = title_layer(folder, job, label["title"])
+            label = dict(label, title="")
         if plan["style"] in ("S02", "S03", "S04", "S05"):
             svg = poster(i, src, label) if plan["style"] == "S02" else print_poster(i, src, label, plan["style"])
-            (target / f"{i}.svg").write_text(svg, encoding="utf8")
+            (target / f"{i}.svg").write_text(svg.removesuffix("</svg>") + layer + "</svg>", encoding="utf8")
             continue
         scale = float(label.get("scale", 1))
         if not 0 < scale <= 1:
@@ -52,12 +76,18 @@ def compose(folder, plan, destination=None):
             x, y = int(label.get("x", x)), int(label.get("y", y))
             color = quoteattr(label["color"])
             font = quoteattr(label.get("font", "KaiTi, STKaiti, serif"))
-            for text, base, limit in [(label["title"], y, 85), (label["subtitle"], y+60, 36)]:
+            lines = [(label["title"], y, 85), (label["subtitle"], y+60, 36)]
+            if plan["style"] == "S01" and i == 1 and pos == "top" and not {"font", "x", "y"} & label.keys():
+                svg.append(cover_title("S01", label["title"], label["color"]))
+                lines = [(label["subtitle"], 245, 51)]
+                color = '"#ffffff"'
+                font = '"Noto Sans CJK SC,sans-serif"'
+            for text, base, limit in lines:
                 if text:
                     size = min(limit, width // len(text))
                     svg.append(f'<text x="{x}" y="{base}" text-anchor="middle" fill={color} '
                                f'font-family={font} font-weight="bold" font-size="{size}">{escape(text)}</text>')
-        (target / f"{i}.svg").write_text("\n".join(svg + ["</svg>"]), encoding="utf8")
+        (target / f"{i}.svg").write_text("\n".join(svg + [layer, "</svg>"]), encoding="utf8")
 
 
 def generate(folder, plan, token, references, client):
